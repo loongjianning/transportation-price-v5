@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>物流决策模型（偏空运版）</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+      margin: 0;
+      background: #f5f7fb;
+      color: #1f2329;
+    }
+    .container {
+      max-width: 1100px;
+      margin: 28px auto;
+      padding: 0 16px;
+    }
+    .title {
+      margin-bottom: 14px;
+      font-size: 24px;
+      font-weight: 700;
+    }
+    .sub {
+      color: #5c6470;
+      margin-bottom: 20px;
+      line-height: 1.6;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+    .card {
+      background: #fff;
+      border-radius: 12px;
+      border: 1px solid #e8edf3;
+      box-shadow: 0 4px 16px rgba(15, 36, 66, 0.06);
+      padding: 18px;
+    }
+    .card h2 {
+      margin: 0 0 14px;
+      font-size: 18px;
+    }
+    .row {
+      display: grid;
+      grid-template-columns: 150px 1fr;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+    label {
+      color: #3d4653;
+      font-size: 14px;
+    }
+    input, select {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid #cdd7e3;
+      font-size: 14px;
+      background: #fff;
+    }
+    input:focus, select:focus {
+      outline: none;
+      border-color: #1677ff;
+      box-shadow: 0 0 0 3px rgba(22,119,255,.14);
+    }
+    .hint {
+      margin: 8px 0 14px;
+      color: #6a7280;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+    button {
+      border: none;
+      background: #1677ff;
+      color: #fff;
+      border-radius: 9px;
+      padding: 10px 14px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: #0f62d6; }
+
+    .pill {
+      display: inline-block;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      margin-left: 8px;
+    }
+    .pill-air { background: #e8f3ff; color: #1677ff; }
+    .pill-sea { background: #e9f7ef; color: #1f8f4d; }
+    .pill-none { background: #fff1f0; color: #cf1322; }
+
+    .kv {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px;
+      margin: 6px 0;
+      font-size: 14px;
+    }
+    .muted { color: #697384; }
+    .ok { color: #1f8f4d; }
+    .warn { color: #d46b08; }
+    .bad { color: #cf1322; }
+
+    .section {
+      border-top: 1px dashed #e6ebf2;
+      margin-top: 12px;
+      padding-top: 12px;
+    }
+    ul {
+      margin: 6px 0 0 18px;
+      padding: 0;
+      line-height: 1.6;
+    }
+    pre {
+      background: #f7f9fc;
+      border: 1px solid #e6edf5;
+      border-radius: 8px;
+      padding: 10px;
+      overflow: auto;
+      font-size: 12px;
+      line-height: 1.4;
+    }
+
+    @media (max-width: 900px) {
+      .layout { grid-template-columns: 1fr; }
+      .row { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="title">物流决策模型（团队偏空运）</div>
+    <div class="sub">
+      模型规则：<strong>12kg以下强制空运</strong>；运费不得超过货值50%；支持 <strong>X% 空运偏好阈值</strong>（建议 15%~25%，满足则优先空运）。
+    </div>
+
+    <div class="layout">
+      <div class="card">
+        <h2>输入参数</h2>
+
+        <div class="row">
+          <label for="weight">货物重量 (kg)</label>
+          <input id="weight" type="number" min="0.01" step="0.1" value="100" />
+        </div>
+
+        <div class="row">
+          <label for="cargoValue">货值 (RMB)</label>
+          <input id="cargoValue" type="number" min="0.01" step="1" value="50000" />
+        </div>
+
+        <div class="row">
+          <label for="xPercent">空运偏好阈值 X (%)</label>
+          <input id="xPercent" type="number" min="1" max="100" step="1" value="15" />
+        </div>
+
+        <div class="hint">
+          建议将 X 设为 <strong>15% - 25%</strong>：在满足利润红线时，可更频繁推荐空运以支持高效周转。
+        </div>
+
+        <button id="calcBtn">计算决策</button>
+      </div>
+
+      <div class="card">
+        <h2>输出结果</h2>
+        <div id="result">点击“计算决策”后显示。</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function logisticsDecisionModel(weight, cargoValue, xPercent) {
+      // 0) 参数校验
+      if (!(weight > 0) || !(cargoValue > 0)) {
+        return {
+          decision: "异常",
+          reason: "weight 和 cargo_value 必须大于 0",
+          cost_sea: null,
+          cost_air: null
+        };
+      }
+      if (!(xPercent > 0 && xPercent <= 100)) {
+        return {
+          decision: "异常",
+          reason: "x_percent 必须在 (0, 100] 区间",
+          cost_sea: null,
+          cost_air: null
+        };
+      }
+
+      // 1) 成本计算（按你提供的逻辑）
+      const costSea = 20 * weight + 1800;
+      const costAir = 60 * weight + 800;
+
+      // 红线：运费 <= 货值 50%
+      const limit = 0.5 * cargoValue;
+
+      // 空运偏好线：运费 <= 货值 X%
+      const airPreferenceLimit = (xPercent / 100) * cargoValue;
+
+      const ratioSea = costSea / cargoValue;
+      const ratioAir = costAir / cargoValue;
+
+      // 2) 判定逻辑
+      // 2.1 12kg 以下强制空运
+      if (weight < 12) {
+        if (costAir <= limit) {
+          return {
+            decision: "空运",
+            reason: `重量 < 12kg，触发硬规则；空运成本 ${costAir.toFixed(2)} 元`,
+            cost_sea: round2(costSea),
+            cost_air: round2(costAir),
+            limit_50: round2(limit),
+            air_preference_limit: round2(airPreferenceLimit),
+            ratio_sea: round4(ratioSea),
+            ratio_air: round4(ratioAir),
+            x_percent: xPercent
+          };
+        }
+        return {
+          decision: "异常",
+          reason: "小件空运成本超过货值50%",
+          cost_sea: round2(costSea),
+          cost_air: round2(costAir),
+          limit_50: round2(limit),
+          air_preference_limit: round2(airPreferenceLimit),
+          ratio_sea: round4(ratioSea),
+          ratio_air: round4(ratioAir),
+          x_percent: xPercent
+        };
+      }
+
+      // 2.2 X% 空运偏好规则（团队偏空运）
+      if (costAir <= airPreferenceLimit && costAir <= limit) {
+        return {
+          decision: "空运",
+          reason: `触发 ${xPercent}% 偏好规则（高效周转优先）；空运成本 ${costAir.toFixed(2)} 元`,
+          cost_sea: round2(costSea),
+          cost_air: round2(costAir),
+          limit_50: round2(limit),
+          air_preference_limit: round2(airPreferenceLimit),
+          ratio_sea: round4(ratioSea),
+          ratio_air: round4(ratioAir),
+          x_percent: xPercent
+        };
+      }
+
+      // 2.3 常规比价逻辑
+      if (costSea < costAir) {
+        if (costSea <= limit) {
+          return {
+            decision: "海运",
+            reason: `经济型选择：海运更便宜（${costSea.toFixed(2)} 元）`,
+            cost_sea: round2(costSea),
+            cost_air: round2(costAir),
+            limit_50: round2(limit),
+            air_preference_limit: round2(airPreferenceLimit),
+            ratio_sea: round4(ratioSea),
+            ratio_air: round4(ratioAir),
+            x_percent: xPercent
+          };
+        }
+        return {
+          decision: "异常",
+          reason: "海运成本仍超过货值50%",
+          cost_sea: round2(costSea),
+          cost_air: round2(costAir),
+          limit_50: round2(limit),
+          air_preference_limit: round2(airPreferenceLimit),
+          ratio_sea: round4(ratioSea),
+          ratio_air: round4(ratioAir),
+          x_percent: xPercent
+        };
+      }
+
+      if (costAir <= limit) {
+        return {
+          decision: "空运",
+          reason: `空运更便宜（${costAir.toFixed(2)} 元）`,
+          cost_sea: round2(costSea),
+          cost_air: round2(costAir),
+          limit_50: round2(limit),
+          air_preference_limit: round2(airPreferenceLimit),
+          ratio_sea: round4(ratioSea),
+          ratio_air: round4(ratioAir),
+          x_percent: xPercent
+        };
+      }
+
+      return {
+        decision: "异常",
+        reason: "运输成本普遍过高",
+        cost_sea: round2(costSea),
+        cost_air: round2(costAir),
+        limit_50: round2(limit),
+        air_preference_limit: round2(airPreferenceLimit),
+        ratio_sea: round4(ratioSea),
+        ratio_air: round4(ratioAir),
+        x_percent: xPercent
+      };
+    }
+
+    function round2(n) { return Math.round(n * 100) / 100; }
+    function round4(n) { return Math.round(n * 10000) / 10000; }
+
+    function decisionPill(decision) {
+      if (decision === "空运") return '<span class="pill pill-air">空运</span>';
+      if (decision === "海运") return '<span class="pill pill-sea">海运</span>';
+      return '<span class="pill pill-none">异常</span>';
+    }
+
+    function ratioClass(r) {
+      return r <= 0.5 ? "ok" : "bad";
+    }
+
+    function renderResult(data) {
+      const suggestText = (data.x_percent >= 15 && data.x_percent <= 25)
+        ? "当前X在建议区间（15%~25%），更符合“偏空运”策略。"
+        : "建议将X调整到15%~25%，以在利润安全线内提高空运使用率。";
+
+      return `
+        <div>
+          <div style="font-size:16px;font-weight:700;margin-bottom:8px;">
+            推荐结果：${decisionPill(data.decision)}
+          </div>
+          <div class="muted" style="margin-bottom:10px;">${data.reason}</div>
+
+          <div class="section">
+            <div class="kv"><span>海运成本</span><strong>${data.cost_sea ?? "-"} 元</strong></div>
+            <div class="kv"><span>空运成本</span><strong>${data.cost_air ?? "-"} 元</strong></div>
+            <div class="kv"><span>50%红线（货值*0.5）</span><strong>${data.limit_50 ?? "-"} 元</strong></div>
+            <div class="kv"><span>X%偏好线（货值*X%）</span><strong>${data.air_preference_limit ?? "-"} 元</strong></div>
+            <div class="kv">
+              <span>海运占货值比</span>
+              <strong class="${ratioClass(data.ratio_sea || 0)}">${((data.ratio_sea || 0) * 100).toFixed(2)}%</strong>
+            </div>
+            <div class="kv">
+              <span>空运占货值比</span>
+              <strong class="${ratioClass(data.ratio_air || 0)}">${((data.ratio_air || 0) * 100).toFixed(2)}%</strong>
+            </div>
+          </div>
+
+          <div class="section">
+            <div><strong>策略提示</strong></div>
+            <ul>
+              <li>${suggestText}</li>
+              <li>若追求周转效率，可在不突破50%红线下优先满足空运偏好规则。</li>
+            </ul>
+          </div>
+
+          <div class="section">
+            <details>
+              <summary>查看JSON结果</summary>
+              <pre>${escapeHtml(JSON.stringify(data, null, 2))}</pre>
+            </details>
+          </div>
+        </div>
+      `;
+    }
+
+    function escapeHtml(str) {
+      return str
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;");
+    }
+
+    document.getElementById("calcBtn").addEventListener("click", function () {
+      const weight = Number(document.getElementById("weight").value);
+      const cargoValue = Number(document.getElementById("cargoValue").value);
+      const xPercent = Number(document.getElementById("xPercent").value);
+
+      const result = logisticsDecisionModel(weight, cargoValue, xPercent);
+      document.getElementById("result").innerHTML = renderResult(result);
+    });
+
+    // 页面加载先自动算一次
+    document.getElementById("calcBtn").click();
+  </script>
+</body>
+</html>
